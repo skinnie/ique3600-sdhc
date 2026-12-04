@@ -129,9 +129,20 @@ The tests (`*/test.py`) run the new code in the Unicorn emulator with the hardwa
 
 ## Credits
 
-- Dmitry Grinberg's PowerSDHC, which showed that the T5 FAT driver can run on other Palm OS 5 devices and is the
-  source of the FAT driver used here.
-- Palm and Garmin own the code that these patches modify. This project is not affiliated with either.
+This builds on other people's work:
+
+- **PowerSDHC** by Dmitry Grinberg: showed that big SD cards can work on Palm OS 5, and its FAT32 loader is the
+  source of the FAT driver used here. Thanks also to **PalmDB**, which hosts it.
+- **Palm**: the Tungsten T5 FAT driver ("FAT32 modification for T5 build 34").
+- **Garmin**: the iQue 3600 ROM and its SD slot driver, which the slot driver patch modifies.
+- **SD Association**: the SD Physical Layer Simplified Specification, for CMD8, ACMD41 and the version 2 CSD.
+- **Linux kernel MMC/SD driver**: a reference for the SDHC start-up sequence.
+- Tools: **Ghidra** (reading the ROM driver), **Capstone** (disassembly), **Unicorn** (the emulator tests),
+  **LLVM/clang** (ARM code), **GNU binutils** (68k code), **dosfstools** (test images), **udisks** (card access
+  on Linux), and **FileZ** (installing files on the iQue).
+
+Palm and Garmin own the code that these patches modify. This project is not affiliated with Palm, Garmin or any of
+the projects above.
 
 ## Licence
 
