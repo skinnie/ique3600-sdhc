@@ -38,7 +38,7 @@ On one iQue 3600 (Palm OS 5.2.1, Release 6, EFIGS model), November and December 
 |---|---|
 | 512 MB SD (Lexar, FAT16) | Works when inserted while running and after sleep/wake. |
 | 64 GB SDXC, one 58.3 GB FAT32 partition | Works when inserted while running and after sleep/wake. Que reads Garmin maps (`/GARMIN/*.img`). Card Info GB shows about 58 GB. |
-| 8 GB SDHC | Only tried after the iQue itself had formatted it (see "Known problems"): it mounted as a 1.5 GB card. |
+| 8 GB SDHC (no-name), one 7.5 GB FAT32 partition | Mounts when inserted while running; Card Info GB shows about 7.5 GB. |
 
 Not tested:
 - copying big files onto a FAT32 card from the iQue (reading works; the iQue did write small files to the 512 MB card);
