@@ -1,0 +1,139 @@
+# iQue 3600 SDHC
+
+Patches that let a Garmin iQue 3600 (Palm OS 5.2.1) use SD cards bigger than 2 GB: SDHC and SDXC cards formatted
+as FAT32. On one iQue a 64 GB card works, and Que reads Garmin maps from it.
+
+> [!WARNING]
+> **Use at your own risk.** These are unofficial patches to the iQue's own system software, made by reverse
+> engineering. While they were developed the test iQue froze, needed four hard resets (which erase everything on
+> it), lost cards after sleep, and needed its screen recalibrated. You may see the same or worse.
+>
+> **The authors are not responsible for freezes, resets, shutdowns, data loss, damaged cards or any hardware
+> problem** that comes from using anything in this repository. Back up your iQue (HotSync) and your cards first.
+> Only try this if you are ready to hard reset the device.
+>
+> It has been tried on **one** iQue 3600 only. Nothing here is supported by Garmin or Palm.
+
+## What it is
+
+Three files to install on the iQue, all built from original software you supply yourself:
+
+| File | What it does |
+|---|---|
+| `MmcsdSDHC12.prc` | The iQue's own SD slot driver, taken from its ROM, with SDHC support added. Installed in RAM, it replaces the ROM driver. Old cards get exactly the commands the ROM driver sends them; only cards that don't answer those get the SDHC start-up. |
+| `FAT32zF32.prc` | Palm's FAT driver from the Tungsten T5 (FAT12, FAT16 and FAT32), from Dmitry Grinberg's PowerSDHC package, renamed so the iQue loads it next to its own FAT driver, and with a fix for card sizes over 4 GB. |
+| `CardInfoGB.prc` | A copy of the iQue's Card Info app that shows the real size of cards over 4 GB (the original stops at 4 GB). Optional. |
+
+`SlotPeek.prc` is a developer tool that shows the slot driver's internal state on screen. You don't need it, and
+this version (0.2) has only run in the emulator.
+
+The patch sources are in this repository. The Garmin and Palm code they patch is not, so you build the files
+yourself from the original downloads (see below).
+
+## What was tested, and what wasn't
+
+On one iQue 3600 (Palm OS 5.2.1, Release 6, EFIGS model), November and December 2026, with all three files installed:
+
+| Card | Result |
+|---|---|
+| 512 MB SD (Lexar, FAT16) | Works when inserted while running and after sleep/wake. |
+| 64 GB SDXC, one 58.3 GB FAT32 partition | Works when inserted while running and after sleep/wake. Que reads Garmin maps (`/GARMIN/*.img`). Card Info GB shows about 58 GB. |
+| 8 GB SDHC | Only tried after the iQue itself had formatted it (see "Known problems"): it mounted as a 1.5 GB card. |
+
+Not tested:
+- copying big files onto a FAT32 card from the iQue (reading works; the iQue did write small files to the 512 MB card);
+- cards over 64 GB, exFAT (not supported: format as FAT32), more than one card brand per size;
+- other ROM releases, or any other Palm device. The build only accepts the English Release 6 ROM.
+
+## Known problems
+
+- **Don't let the iQue format a card bigger than 2 GB.** Its built-in formatter makes a FAT16 file system of
+  about 1.5 GB. Format the card on a PC instead (below). If the iQue offers to format a card, tap Cancel.
+- The screen may go to sleep right after you insert a card. The iQue is fine; press power to wake it.
+- After installing, the digitizer needed a new calibration (Prefs → Digitizer). It may have been the resets.
+- The original Card Info shows at most 4 GB. Use Card Info GB.
+- With an empty card the iQue may say "The startup application for this card cannot be run". Creating the
+  folder `/PALM/Launcher` on the card stops it.
+- **Never delete one of these drivers while it is loaded** (for example with FileZ): the iQue crashed with
+  "MemoryMgr.c, Line 3690, Invalid handle" and needed a hard reset. To remove them, hard reset.
+
+## What you need
+
+1. `UpdaterData.PDB` from Garmin's iQue 3600 software update **iQue3600English-only_Release6** (the zip contains
+   `Updater.prc`, `UpdaterData.PDB` and a text file). The build checks its SHA-256.
+2. `FAT32-loader-final.prc` from **PowerSDHC** by Dmitry Grinberg, listed on PalmDB (palmdb.net, PowerSDHC page).
+3. A Linux PC with Python 3, `pip install unicorn` (for the tests), `dosfstools`, an LLVM toolchain with
+   `clang`, `ld.lld`, `llvm-objcopy`, `llvm-nm`, `llvm-objdump` (any recent LLVM, or an Android NDK's
+   `toolchains/llvm/prebuilt/linux-x86_64/bin`), and for Card Info GB the 68k binutils
+   (Debian/Ubuntu: `binutils-m68k-linux-gnu`).
+
+Put the two files in `inputs/`, then:
+
+```sh
+LLVM_BIN=/path/to/llvm/bin ./build.sh
+```
+
+The `.prc` files appear in `build/`. With the expected inputs the build is reproducible; these are the SHA-256
+sums it should print:
+
+| File | SHA-256 |
+|---|---|
+| `MmcsdSDHC12.prc` | `2d528e4c49e3d9d3c0ed2afda32e786928453c6616acfa69fdf803814ef3fb6f` |
+| `FAT32zF32.prc` | `97097af4f6bf45282c959eb7269a4087c19c52f63a706054115d21277983face` |
+| `CardInfoGB.prc` | `af83477d95f0873188bf0e70559a88f7fc66cf340c22326970d94928dc83d1e0` |
+
+The code in these is identical to the files tested on the device (only the creation dates in the headers differ).
+
+## Installing
+
+1. HotSync a full backup.
+2. Copy `MmcsdSDHC12.prc`, `FAT32zF32.prc` and `CardInfoGB.prc` to the iQue (HotSync install, or copy them onto a
+   card the iQue can already read and use a file manager such as FileZ to copy them to internal memory).
+3. Take the card out and soft reset.
+4. Insert the big card.
+
+Install the slot driver alone first if you want to be careful: with it, a normal SD card must still work when
+inserted while the iQue is running and after sleep. Then add the other two and soft reset again.
+
+## Preparing a card
+
+FAT32, one partition. What worked: an MBR partition table, one primary partition starting at sector 8192 (4 MiB),
+type `0x0C`, FAT32 with 32 KB clusters. On Linux, for example (replace `/dev/sdX`, this erases the card):
+
+```sh
+sudo parted -s /dev/sdX mklabel msdos mkpart primary fat32 4MiB 100%
+sudo parted -s /dev/sdX set 1 lba on      # partition type 0x0C
+sudo mkfs.fat -F 32 -s 64 -n IQUE /dev/sdX1
+```
+
+Windows only formats cards up to 32 GB as FAT32; bigger cards need another tool.
+
+## How it works
+
+- **Slot driver** (`slotdriver/cave.s`): the ROM driver talks to SD cards the way the SD 1.x standard did. SDHC
+  cards need the CMD8 command first and the "high capacity" flag in ACMD41, they report their size differently
+  (CSD version 2), and they are addressed by block rather than by byte. The patch adds those steps and turns the
+  four places that multiply a sector number by 512 into a shift that is 9 for old cards and 0 for SDHC.
+  Card start-up runs in two passes: first exactly as the ROM does, then, only if that fails, with CMD8 and the
+  flag. Earlier versions sent CMD8 to every card; an old 512 MB card then failed whenever it was powered up while
+  the iQue was running (inserted, or after sleep).
+- **FAT driver** (`fat32/t5size.s`): the T5 driver works on the iQue as it is, once its creator is `zF32`. Its
+  volume-size call worked out the size in 32 bits, so 58 GB showed as 2.3 GB. The patch does it in 64 bits,
+  reports at most 4 GB through the normal Palm call (which is 32-bit), and adds a call that gives the real size.
+- **Card Info GB** (`cardinfo/patch.s`, 68000 assembly): asks for that real size and shows "58.2 GB".
+
+The tests (`*/test.py`) run the new code in the Unicorn emulator with the hardware calls stubbed out, and
+`fat32/emu_t5mount.py` runs the real FAT driver against card images. They check the logic, not real cards.
+
+`HISTORY.md` describes what was tried, what failed and why.
+
+## Credits
+
+- Dmitry Grinberg's PowerSDHC, which showed that the T5 FAT driver can run on other Palm OS 5 devices and is the
+  source of the FAT driver used here.
+- Palm and Garmin own the code that these patches modify. This project is not affiliated with either.
+
+## Licence
+
+MIT for the files in this repository (see `LICENSE`), with no warranty. It does not cover the Garmin and Palm
+software the patches are applied to.

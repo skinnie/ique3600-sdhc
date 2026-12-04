@@ -1,0 +1,5 @@
+# Inputs are other people's copyrighted files, outputs are built from them: neither goes in the repository.
+/inputs/*
+!/inputs/README.md
+/build/
+__pycache__/
