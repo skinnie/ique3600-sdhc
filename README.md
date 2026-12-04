@@ -64,7 +64,9 @@ Not tested:
 ## What you need
 
 1. `UpdaterData.PDB` from Garmin's iQue 3600 software update **iQue3600English-only_Release6** (the zip contains
-   `Updater.prc`, `UpdaterData.PDB` and a text file). The build checks its SHA-256.
+   `Updater.prc`, `UpdaterData.PDB` and a text file), on Garmin's
+   [iQue 3600 software page](https://www8.garmin.com/support/collection.jsp?product=010-00264-00). The build checks
+   its SHA-256.
 2. `FAT32-loader-final.prc` from **PowerSDHC** by Dmitry Grinberg, listed on PalmDB (palmdb.net, PowerSDHC page).
 3. A Linux PC with Python 3, `pip install unicorn` (for the tests), `dosfstools`, an LLVM toolchain with
    `clang`, `ld.lld`, `llvm-objcopy`, `llvm-nm`, `llvm-objdump` (any recent LLVM, or an Android NDK's
