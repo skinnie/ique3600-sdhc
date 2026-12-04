@@ -71,18 +71,25 @@ def cstr(a, n=80):
 def fcc(v): return struct.pack('>I', v).decode('latin1')
 
 writes = []
+SPARSE = {}                                  # sectors written beyond the image end
+CARD_SECTORS = int(sys.argv[sys.argv.index('--card-sectors') + 1]) if '--card-sectors' in sys.argv else 0
 def sector_rw(write, sector, buf, countp):
-    n = r32(countp)
+    n = min(r32(countp), 0x80)          # the iQue driver does at most 128 sectors per call and returns the count
+    w32(countp, n)
     off = sector * 512
     if write:
-        data = bytes(mu.mem_read(buf, n * 512))
+        data = bytes(n * 512) if buf == 0 else bytes(mu.mem_read(buf, n * 512))   # NULL buffer = write zeros
         writes.append((sector, n))
-        if off + n * 512 <= len(IMG): IMG[off:off + n * 512] = data
+        for i in range(n):
+            o2 = off + i * 512
+            if o2 + 512 <= len(IMG): IMG[o2:o2 + 512] = data[i * 512:i * 512 + 512]
+            else: SPARSE[sector + i] = data[i * 512:i * 512 + 512]
         return 0
     if sector in FAIL: return FAIL[sector]
     if off + n * 512 > len(IMG):
-        print(f'    !! read past image end: sector {sector} x{n}')
-        mu.mem_write(buf, b'\0' * (n * 512)); return 0
+        mu.mem_write(buf, b''.join(SPARSE.get(sector + i, bytes(IMG[off + i * 512:off + i * 512 + 512]).ljust(512, b'\0'))
+                                   for i in range(n)))
+        return 0
     mu.mem_write(buf, bytes(IMG[off:off + n * 512]))
     return 0
 
@@ -117,6 +124,15 @@ def os_call(table, off):
         elif off == 0x6dc: name = f'SlotPowerCheck(lib {a[0]}, slot {a[1]}, flags {a[2]}, rd {a[3]}, wr {a[4]})'
         elif off == 0x6c4: name = f'SlotCardSectorRead(sector {a[2]}, x{r32(a[4])})'; ret = sector_rw(False, a[2], a[3], a[4])
         elif off == 0x6c8: name = f'SlotCardSectorWrite(sector {a[2]}, x{r32(a[4])})'; ret = sector_rw(True, a[2], a[3], a[4])
+        elif off == 0x6ac: name = 'SlotCardLowLevelFormat -> 0 (the iQue driver erases nothing)'
+        elif off == 0x6b4:   # SlotCardMetrics, filled as the iQue ROM Mmcsd driver does (FUN_200c0612)
+            t = CARD_SECTORS or len(IMG) // 512
+            spb = 0x10 if t < 0x3f60 else 0x20 if t < 0x1fb000 else 0x40
+            pt = 1 if t < 0x7fa8 else 4 if t < 0x10000 else 6
+            start = next(v for lim, v in ((0x1f60, 0x1b), (0x3f60, 0x19), (0x7fa8 - 0xe8, 0x39), (0xfd80, 0x33), (0x1fb00, 0x27),
+                                          (0x3f600, 0x5f), (0x7ec00, 0x5f), (0xfd800, 0xe1), (1 << 32, 0xe3)) if t < lim)
+            mu.mem_write(a[2], struct.pack('<IHHHHBBBBII', t, 512, 0, 0, 0, spb, pt, 0, 0, start, t - start))
+            name = f'SlotCardMetrics -> {t} sectors, {spb} per block, type {pt}, start {start}'
         elif off == 0x6b0: name = 'SlotCardMediaType -> sdig'; w32(a[2], 0x73646967)
         elif off == 0x6a4:
             name = 'SlotCardInfo -> capabilityFlags 1'
@@ -178,6 +194,14 @@ print(f'Open returned {r:#x}' if r is not None else 'Open stopped')
 if DISPATCH:
     TYP = alloc(4, 'fstype')
     print('FilesystemType (dispatch 6):'); r = call(ent(6), TYP, arm=True); print(f'  = {r}, type {fcc(r32(TYP))}')
+
+if '--format' in sys.argv:            # --format: VolumeFormat (dispatch 25) on the card first, then mount what it wrote
+    print('VolumeFormat:')
+    FP = alloc(16, 'fparams'); mu.mem_write(FP, struct.pack('>HHIHH', 1, 0, 0x6c696273, 7, 1))
+    r = call(ent(25), FP, arm=True)
+    print(f'VolumeFormat returned {r:#x}' if r is not None else 'VolumeFormat stopped')
+    print('sector writes:', [(s_, n_) for s_, n_ in writes][:40], '...' if len(writes) > 40 else '', len(writes), 'writes')
+    writes.clear()
 
 print('VolumeMount:')
 PARAMS = alloc(16, 'params')        # VFSSlotMountParamType, big-endian (68k)

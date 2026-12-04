@@ -47,8 +47,12 @@ Not tested:
 
 ## Known problems
 
-- **Don't let the iQue format a card bigger than 2 GB.** Its built-in formatter makes a FAT16 file system of
-  about 1.5 GB. Format the card on a PC instead (below). If the iQue offers to format a card, tap Cancel.
+- **Don't format cards on the iQue; format them on a PC (below).** If the iQue offers to format a card, tap
+  Cancel. Without the FAT32 driver the iQue made an 8 GB card into a 1.5 GB FAT16 volume. With it, the format
+  code is the T5 driver's, which does choose FAT32, but in the emulator it writes the FAT in single requests of
+  up to 1919 sectors while the iQue's slot driver writes at most 128 per request, so most of the old FAT would
+  probably survive on a used card. It also writes FSInfo and the backup boot sector to absolute sectors 1-8
+  instead of inside the partition, and marks the partition as FAT16. None of this was tried on the device.
 - The screen may go to sleep right after you insert a card. The iQue is fine; press power to wake it.
 - After installing, the digitizer needed a new calibration (Prefs → Digitizer). It may have been the resets.
 - The original Card Info shows at most 4 GB. Use Card Info GB.
