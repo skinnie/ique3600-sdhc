@@ -46,6 +46,27 @@ On the way:
 the high-capacity flag. With it the 512 MB card works on insert and after sleep, and the 64 GB card still mounts
 (its start-up takes about two seconds longer, because the first pass waits for a timeout).
 
+## Formatting and FSInfo (after v1.0)
+
+Dmitry Grinberg (PowerSDHC) read the v1.0 README and pointed out that a slot driver must split large writes rather
+than fail them, and that the T5 FAT driver formats cards fine, so the FSInfo and partition type problems had to be
+ours. Checking that:
+
+- **Large writes.** The iQue's ROM slot driver already splits writes into 128-sector pieces (ROM 0x200c0788). Only
+  reads stop at 128 sectors, and the FAT driver never asks for more than that on a normal card. The README's claim
+  came from the emulator, whose slot driver stub cut writes too. Fixed in the emulator.
+- **The format code.** With the iQue's card metrics, the emulated format, checked with `fsck.fat`, did have the
+  problems: FSInfo and the backup boot sector at card sectors 1-8, partition type 6 for FAT32, no 0x55AA boot
+  signature, and an exactly 2 GiB card made FAT32 with too few clusters. Most of it is in the T5 code itself (the
+  sector numbers 1, 6 and 7 are constants, and the type is copied from the slot driver), and probably never showed
+  on the T5 itself, whose internal drive needs no partition table. Version 605 fixes them.
+- **FSInfo on every mount.** The same mistake in VolumeMount: the FSInfo sector number was used as a card sector.
+  On the device the 64 GB card was mounted many times with version 604, so its sectors 1-2 (in the gap before the
+  partition) hold FSInfo copies, and after files were copied to it on the iQue its real FSInfo free count was
+  stale. Neither harms the data: the free count is only a hint, and `fsck.fat -a` or Windows chkdsk corrects it.
+  Version 605 finds that FSInfo; a card formatted by mkfs.fat has no signature in its sector 2, so the driver
+  rewrites the FSInfo once with "free count unknown", which makes the PC count again.
+
 ## Smaller lessons
 
 - Test one new driver at a time, and keep the last known-good files on a card the ROM driver can read (a normal

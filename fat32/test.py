@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Mount small FAT16 and FAT32 card images with build/FAT32zF32.prc in the emulator (emu_t5mount.py) and check the
-sizes it reports. Needs mkfs.fat (dosfstools). Images are made in build/.
+sizes it reports, then format emulated cards and check what VolumeFormat wrote (formatcheck.py).
+Needs mkfs.fat and fsck.fat (dosfstools). Images are made in build/.
 
-This checks the driver code and the size fix only. The real 58 GB card was tested on the device (see README.md).
+This checks the driver code and the fixes only. The real 58 GB card was tested on the device (see README.md).
 """
 import os, re, subprocess, sys
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -41,5 +42,11 @@ for name, mib, fat in (('fat16.img', 64, 16), ('fat32.img', 300, 32)):
           f'VolumeSize total {vs and vs.group(3)}, real size {kb and kb.group(3)} KB')
     if not good:
         print(out[-3000:])
+
+# VolumeFormat (t5format.s): a 64 MB card (FAT16 near the FAT12 limit), an exactly 2 GiB card (FAT32 near the
+# FAT16 limit) and an 8 GB card. formatcheck.py takes any size; 54 sizes from 4 MB to 64 GB passed.
+for n in (131072, 4194304, 15728640):
+    r = subprocess.run([sys.executable, os.path.join(HERE, 'formatcheck.py'), str(n)], capture_output=True, text=True)
+    print(r.stdout.strip() or r.stderr[-2000:]); ok &= r.returncode == 0
 
 print('ALL PASS' if ok else 'SOME FAILED'); sys.exit(0 if ok else 1)

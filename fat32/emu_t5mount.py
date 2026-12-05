@@ -2,6 +2,7 @@
 """Run the real FAT driver code (build/FAT32zF32.prc 'amdc') under Unicorn: Open, then VolumeMount on a card image.
 
     python3 emu_t5mount.py IMAGE [--prc PRC] [--dispatch] [--size] [--kb] [--open PATH] [--then IMAGE2] [--trace]
+                           [--format [--card-sectors N] [--save PREFIX]] [--save-mounted PREFIX] [--read-all]
 
 IMAGE is a raw copy of the start of the card (tools/carddump.py); reads past its end return zeros and are logged.
 For a large card set EMU_COUNT=4000000000 (the mount reads the whole FAT).
@@ -71,10 +72,13 @@ def cstr(a, n=80):
 def fcc(v): return struct.pack('>I', v).decode('latin1')
 
 writes = []
+READALL = '--read-all' in sys.argv          # slot driver that reads every sector asked for
 SPARSE = {}                                  # sectors written beyond the image end
 CARD_SECTORS = int(sys.argv[sys.argv.index('--card-sectors') + 1]) if '--card-sectors' in sys.argv else 0
 def sector_rw(write, sector, buf, countp):
-    n = min(r32(countp), 0x80)          # the iQue driver does at most 128 sectors per call and returns the count
+    # As the iQue ROM Mmcsd driver: SectorWrite (0x200c0788) loops in pieces of 128 and writes them all;
+    # SectorRead (0x200c00b0 -> 0x200bf7c6) reads at most 128 and returns that count.
+    n = r32(countp) if write or READALL else min(r32(countp), 0x80)
     w32(countp, n)
     off = sector * 512
     if write:
@@ -99,6 +103,7 @@ def args(k):
     return regs + [r32(sp + 4 * i) for i in range(k - 4)] if k > 4 else regs[:k]
 
 class Stop(Exception): pass
+TICKS = [1000]
 
 def os_call(table, off):
     lr = mu.reg_read(UC_ARM_REG_LR) - CB - 1
@@ -115,6 +120,16 @@ def os_call(table, off):
             ret = alloc(a[1], 'chunk') if a[1] <= MAXCHUNK else 0
             name = f'MemChunkNew(heap {a[0]}, {a[1]} bytes, attr {a[2]:#x}) = {ret:#x}'
         elif off == 0x4b8: name = f'MemChunkFree({a[0]:#x})'
+        elif off == 0x9a4:   # TxtConvertEncoding(new, state, src, &srcBytes, srcEnc, dst, &dstBytes, dstEnc, ...): ASCII copy
+            b = args(8); n = r16(b[3])
+            if b[5]: mu.mem_write(b[5], bytes(mu.mem_read(b[2], n))); mu.mem_write(b[6], struct.pack('<H', n))
+            name = f'TxtConvertEncoding({cstr(b[2], n)!r}, {n} bytes, enc {b[4]} -> {b[7]})'
+        elif off == 0x928: TICKS[0] += 1; ret = TICKS[0]; name = 'TimGetTicks'
+        elif off == 0x97c: name = f'TxtByteAttr({a[0]:#x}) -> 0 (single-byte)'
+        elif off == 0x798:
+            ret = 0
+            while mu.mem_read(a[0] + ret, 1)[0]: ret += 1
+            name = f'StrLen("{cstr(a[0], ret + 1)}")'
         elif off == 0x584: ret = alloc(a[0], 'ptr'); name = f'MemPtrNew({a[0]}) = {ret:#x}'
         elif off == 0x598: name = f'MemPtrSetOwner({a[0]:#x},{a[1]})'
         elif off == 0x27c:
@@ -176,10 +191,11 @@ def call(thumb_off, *a, arm=False):
     stopped[0] = False; blocks.clear()
     for r, v in zip((UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_R2, UC_ARM_REG_R3), a): mu.reg_write(r, v)
     mu.reg_write(UC_ARM_REG_SB, SBA); mu.reg_write(UC_ARM_REG_SP, STACK - 0x100); mu.reg_write(UC_ARM_REG_LR, RET)
+    for i, v in enumerate(a[4:]): w32(STACK - 0x100 + 4 * i, v)          # arguments 5 and up on the stack
     try:
         mu.emu_start(CB + thumb_off if arm else CB + thumb_off | 1, RET, count=int(os.environ.get("EMU_COUNT", 50_000_000)))
     except UcError as e:
-        print(f'  !! {e} at pc {mu.reg_read(UC_ARM_REG_PC) - CB:#x}')
+        print(f'  !! {e} at pc {mu.reg_read(UC_ARM_REG_PC) - CB:#x}, last blocks', ' '.join(f'{b:x}' for b in blocks[-12:]))
         return None
     if stopped[0]: return None
     return mu.reg_read(UC_ARM_REG_R0)
@@ -195,6 +211,19 @@ if DISPATCH:
     TYP = alloc(4, 'fstype')
     print('FilesystemType (dispatch 6):'); r = call(ent(6), TYP, arm=True); print(f'  = {r}, type {fcc(r32(TYP))}')
 
+def save(pre):
+    """PREFIX.card (the whole card) and PREFIX.part (partition 1), sparse files."""
+    total = CARD_SECTORS or len(IMG) // 512
+    start, size = struct.unpack('<II', IMG[454:462])
+    for name, first, n in (('.card', 0, total), ('.part', start, size)):
+        with open(pre + name, 'wb') as f:
+            f.truncate(n * 512)
+            lo, hi = first * 512, min(len(IMG), (first + n) * 512)
+            if hi > lo: f.seek(0); f.write(IMG[lo:hi])
+            for sec, d in SPARSE.items():
+                if first <= sec < first + n: f.seek((sec - first) * 512); f.write(d)
+    print(f'saved {pre}.card ({total} sectors) and {pre}.part (start {start}, {size} sectors)')
+
 if '--format' in sys.argv:            # --format: VolumeFormat (dispatch 25) on the card first, then mount what it wrote
     print('VolumeFormat:')
     FP = alloc(16, 'fparams'); mu.mem_write(FP, struct.pack('>HHIHH', 1, 0, 0x6c696273, 7, 1))
@@ -202,6 +231,7 @@ if '--format' in sys.argv:            # --format: VolumeFormat (dispatch 25) on 
     print(f'VolumeFormat returned {r:#x}' if r is not None else 'VolumeFormat stopped')
     print('sector writes:', [(s_, n_) for s_, n_ in writes][:40], '...' if len(writes) > 40 else '', len(writes), 'writes')
     writes.clear()
+    if '--save' in sys.argv: save(sys.argv[sys.argv.index('--save') + 1])
 
 print('VolumeMount:')
 PARAMS = alloc(16, 'params')        # VFSSlotMountParamType, big-endian (68k)
@@ -211,6 +241,7 @@ path = [b for b in blocks if 0x1150 <= b < 0x1890]
 print(f'VolumeMount returned {r:#x}' if r is not None else 'VolumeMount stopped')
 print('mount blocks:', ' '.join(f'{b:x}' for b in path))
 print('sector writes:', writes)
+if '--save-mounted' in sys.argv: save(sys.argv[sys.argv.index('--save-mounted') + 1])
 
 if '--then' in sys.argv:             # --then IMG2: VolumeUnmount (dispatch 27), swap the card image, mount again
     print('VolumeUnmount:'); r = call(ent(27), 1, arm=True); print(f'VolumeUnmount returned {r:#x}' if r is not None else 'VolumeUnmount stopped')

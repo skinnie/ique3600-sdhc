@@ -21,7 +21,7 @@ Three files to install on the iQue, all built from original software you supply 
 | File | What it does |
 |---|---|
 | `MmcsdSDHC12.prc` | The iQue's own SD slot driver, taken from its ROM, with SDHC support added. Installed in RAM, it replaces the ROM driver. Old cards get exactly the commands the ROM driver sends them; only cards that don't answer those get the SDHC start-up. |
-| `FAT32zF32.prc` | Palm's FAT driver from the Tungsten T5 (FAT12, FAT16 and FAT32), from Dmitry Grinberg's PowerSDHC package, renamed so the iQue loads it next to its own FAT driver, and with a fix for card sizes over 4 GB. |
+| `FAT32zF32.prc` | Palm's FAT driver from the Tungsten T5 (FAT12, FAT16 and FAT32), from Dmitry Grinberg's PowerSDHC package, renamed so the iQue loads it next to its own FAT driver ("FAT32 zF32 605"), with a fix for card sizes over 4 GB and fixes for formatting and the FAT32 FSInfo sector (below). |
 | `CardInfoGB.prc` | A copy of the iQue's Card Info app that shows the real size of cards over 4 GB (the original stops at 4 GB). Optional. |
 
 `SlotPeek.prc` is a developer tool that shows the slot driver's internal state on screen. You don't need it, and
@@ -54,12 +54,12 @@ Not tested:
 
 ## Known problems
 
-- **Don't format cards on the iQue; format them on a PC (below).** If the iQue offers to format a card, tap
-  Cancel. Without the FAT32 driver the iQue made an 8 GB card into a 1.5 GB FAT16 volume. With it, the format
-  code is the T5 driver's, which does choose FAT32, but in the emulator it writes the FAT in single requests of
-  up to 1919 sectors while the iQue's slot driver writes at most 128 per request, so most of the old FAT would
-  probably survive on a used card. It also writes FSInfo and the backup boot sector to absolute sectors 1-8
-  instead of inside the partition, and marks the partition as FAT16. None of this was tried on the device.
+- **Format cards on a PC (below), not on the iQue, until formatting on the device has been tested.** If the iQue
+  offers to format a card, tap Cancel. Without the FAT32 driver the iQue's own FAT driver made an 8 GB card into a
+  1.5 GB FAT16 volume. Which of the two FAT drivers the iQue uses to format when both are installed has not been
+  checked. The FAT32 driver's format code had several bugs (see "How it works"); version 605 fixes them and its
+  results pass `fsck.fat` in the emulator for 54 card sizes from 4 MB to 64 GB, but it has not formatted a card
+  on the device yet.
 - The screen may go to sleep right after you insert a card. The iQue is fine; press power to wake it.
 - After installing, the digitizer needed a new calibration (Prefs → Digitizer). It may have been the resets.
 - The original Card Info shows at most 4 GB. Use Card Info GB.
@@ -95,7 +95,9 @@ sums it should print:
 | `FAT32zF32.prc` | `97097af4f6bf45282c959eb7269a4087c19c52f63a706054115d21277983face` |
 | `CardInfoGB.prc` | `af83477d95f0873188bf0e70559a88f7fc66cf340c22326970d94928dc83d1e0` |
 
-The code in these is identical to the files tested on the device (only the creation dates in the headers differ).
+The code in `MmcsdSDHC12.prc` and `CardInfoGB.prc` is identical to the files tested on the device (only the creation
+dates in the headers differ). `FAT32zF32.prc` is version 605, with the format and FSInfo fixes; the device tests above
+were done with version 604 (tag `v1.0`), which is 605 without those fixes.
 
 ## Installing
 
@@ -107,6 +109,10 @@ The code in these is identical to the files tested on the device (only the creat
 
 Install the slot driver alone first if you want to be careful: with it, a normal SD card must still work when
 inserted while the iQue is running and after sleep. Then add the other two and soft reset again.
+
+If you installed the FAT driver from release v1.0 ("FAT32 zF32", version 604): version 605 is called
+"FAT32 zF32 605", so it installs next to it. The iQue is expected to use the higher version, as it does with slot
+drivers, but for FAT drivers that hasn't been checked yet. Don't delete 604 while it is loaded (see Known problems).
 
 ## Preparing a card
 
@@ -133,6 +139,24 @@ Windows only formats cards up to 32 GB as FAT32; bigger cards need another tool.
 - **FAT driver** (`fat32/t5size.s`): the T5 driver works on the iQue as it is, once its creator is `zF32`. Its
   volume-size call worked out the size in 32 bits, so 58 GB showed as 2.3 GB. The patch does it in 64 bits,
   reports at most 4 GB through the normal Palm call (which is 32-bit), and adds a call that gives the real size.
+- **FAT driver, FSInfo and formatting** (`fat32/t5format.s`, version 605). The T5 driver took the FSInfo sector
+  number from the boot sector (1) as a sector of the card, not of the partition. On every mount of a FAT32 card it
+  read card sector 1, found no FSInfo there, wrote one there, and kept its free-space count there, so the
+  partition's own FSInfo was never used (on a card partitioned like the one above, sectors 1-2 lie in the unused
+  gap before the partition, so no data was hit). Its format code, run in the emulator with the iQue's card
+  metrics and checked with `fsck.fat`, had more: FSInfo, the backup boot sector and the backup FSInfo went to card
+  sectors 1, 6 and 7; the partition type was the slot driver's (6, FAT16) also for FAT32; the boot sector had no
+  0x55AA signature; and FAT12/16/32 was chosen from a cluster count that left out the FATs, so an exactly 2 GiB
+  card got FAT32 with 65,515 clusters (FAT32 needs at least 65,525); near the FAT12/16 limit (cards of about
+  64 MB) the same could give FAT16 with too few clusters. Version 605 puts those sectors in the partition, writes type 0x0C for FAT32 (0x01/0x04/0x06 for
+  FAT12/16), adds the signature, and halves the cluster size when the count would fall near a limit.
+  `fat32/formatcheck.py SECTORS` formats an emulated card of any size and checks the result.
+- **Large transfers.** The iQue's slot driver reads at most 128 sectors per request and reports how many it read;
+  writes of any length it splits into 128-sector pieces itself (ROM 0x200c0788). The FAT driver reads at most one
+  cluster at a time (64 sectors here), one FAT sector at a time and the FAT12/16 root directory in one read
+  (32 sectors for the usual 512 entries; over 2048 entries would need more than 128). The emulator
+  (`fat32/emu_t5mount.py`) does the same. An earlier version of this README said writes were cut to 128
+  sectors; that was a mistake in the emulator, not the iQue's behaviour.
 - **Card Info GB** (`cardinfo/patch.s`, 68000 assembly): asks for that real size and shows "58.2 GB".
 
 The tests (`*/test.py`) run the new code in the Unicorn emulator with the hardware calls stubbed out, and
