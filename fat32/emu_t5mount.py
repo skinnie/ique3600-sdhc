@@ -146,7 +146,11 @@ def os_call(table, off):
             pt = 1 if t < 0x7fa8 else 4 if t < 0x10000 else 6
             start = next(v for lim, v in ((0x1f60, 0x1b), (0x3f60, 0x19), (0x7fa8 - 0xe8, 0x39), (0xfd80, 0x33), (0x1fb00, 0x27),
                                           (0x3f600, 0x5f), (0x7ec00, 0x5f), (0xfd800, 0xe1), (1 << 32, 0xe3)) if t < lim)
-            mu.mem_write(a[2], struct.pack('<IHHHHBBBBII', t, 512, 0, 0, 0, spb, pt, 0, 0, start, t - start))
+            if os.environ.get('METRICS') == 'powersdhc':   # PowerSDHC's slot driver: size and sector size only
+                spb, pt, start = 0, 0, 0
+                mu.mem_write(a[2], struct.pack('<IHHHHBBBBII', t, 512, 0, 0, 0, 0, 0, 0xff, 0, 0, 0))
+            else:
+                mu.mem_write(a[2], struct.pack('<IHHHHBBBBII', t, 512, 0, 0, 0, spb, pt, 0, 0, start, t - start))
             name = f'SlotCardMetrics -> {t} sectors, {spb} per block, type {pt}, start {start}'
         elif off == 0x6b0: name = 'SlotCardMediaType -> sdig'; w32(a[2], 0x73646967)
         elif off == 0x6a4:

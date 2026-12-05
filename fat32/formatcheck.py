@@ -2,7 +2,8 @@
 (VolumeFormat, with the iQue ROM slot driver's card metrics), mount it again, and check the result: MBR type and
 signature, boot sector signature, BPB size and hidden sectors, cluster count against the FAT type, FSInfo and backup
 boot sector inside the partition, nothing written to sectors 1-8 of the card, no writes by the mount, fsck.fat -n.
-FMT_PRC=path checks another build. Needs fsck.fat (dosfstools). Files are made in build/ and removed.
+FMT_PRC=path checks another build; METRICS=powersdhc gives the card metrics PowerSDHC's slot driver reports
+(size only: the FAT driver then picks partition start, geometry, FAT type and cluster size). Needs fsck.fat (dosfstools). Files are made in build/ and removed.
 Prints PASS or FAIL and exits 0 or 1."""
 import os, re, struct, subprocess, sys
 HERE = os.path.dirname(os.path.abspath(__file__)); B = os.path.join(HERE, '..', 'build')
